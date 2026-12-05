@@ -41,7 +41,6 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = Field(default=8000, ge=1)
     admin_token: str | None = None
-    lease_grace_seconds: int = Field(default=10, ge=0)
     log_level: str = "INFO"
 
     @property

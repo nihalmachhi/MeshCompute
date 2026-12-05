@@ -71,10 +71,6 @@ class JobRepository:
         if finished_at is not None:
             job.finished_at = finished_at
 
-    def set_result(self, job: JobRecord, result: dict) -> None:
-        """Store the merged job output."""
-        job.result = result
-
     def list(self, limit: int, offset: int) -> list[JobRecord]:
         """Return newest jobs using stable pagination."""
         return list(
@@ -105,11 +101,3 @@ class JobRepository:
         )
         return len(list(deleted_ids))
 
-    def queue_size(self) -> int:
-        """Count pending tasks for admission control."""
-        return (
-            self.session.scalar(
-                select(func.count()).select_from(TaskRecord).where(TaskRecord.status == "PENDING")
-            )
-            or 0
-        )
