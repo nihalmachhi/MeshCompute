@@ -382,8 +382,10 @@ removing the named `meshcompute-data` volume deletes PostgreSQL data.
 ### Local coordinator and worker processes
 
 Create `.env` as above and ensure its database URL points at the host port (`5433` with the
-included Compose file). Start PostgreSQL with `docker compose up -d db`, then in separate
-terminals run:
+included Compose file). For local Windows processes, change `MESH_COMPUTE_DATA_DIR` to the
+repository's `data` directory and `MESH_COMPUTE_OUTPUT_DIR` to a writable host directory
+(for example, `output`) so the coordinator and worker resolve the same files. Start PostgreSQL
+with `docker compose up -d db`, then in separate terminals run:
 
 ```powershell
 uv sync --frozen --extra dev --all-extras
