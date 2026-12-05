@@ -9,82 +9,107 @@
 
 <h1 align="center">MeshCompute</h1>
 
-MeshCompute is a learning project for durable, distributed task processing. A FastAPI coordinator stores allow-listed work in PostgreSQL and leases tasks to worker processes over HTTP.
+MeshCompute is an educational distributed task-processing system. It demonstrates how to
+persist jobs in PostgreSQL, lease task chunks to authenticated worker processes, recover
+expired work, and combine results. It is built to explain durable queues and distributed
+execution through a real implementation rather than an in-memory queue demo.
 
-## How it works
+## Features
+
+- FastAPI coordinator with PostgreSQL persistence and transactional task claims.
+- HTTP workers with registration tokens, heartbeats, leases, retries, and attempt fencing.
+- Registered word-count, BMP image-resize, and CSV aggregation handlers.
+- Dependency DAG validation and gating, priority aging, capability filtering, and per-job
+  fairness.
+- Transactional event outbox with PostgreSQL `LISTEN`/`NOTIFY`, polling recovery, and local
+  WebSocket fanout.
+- Dead-letter records, idempotent job submission, metrics, readiness, and result retention.
+- One React/TypeScript project site with a browser-only scheduler and DAG simulator.
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  A[Client] --> B[Coordinator API]
-  B --> C[PostgreSQL job and task records]
-  C --> D[Authenticated worker claims a lease]
-  D --> E[Allow-listed handler in child process]
-  E --> F[Fenced result commit]
-  F --> G[Aggregation and outbox event]
-  G --> C
-  C --> H[HTTP API and live site simulator]
-  R[Lease reaper] -->|requeue expired attempts| C
+  Client --> API[FastAPI coordinator]
+  API --> DB[(PostgreSQL)]
+  Worker[Authenticated worker] --> API
+  Worker --> Child[Allow-listed handler process]
+  Child -->|fenced result| API
+  API -->|job state and outbox| DB
+  DB -->|LISTEN / NOTIFY plus polling| Events[Coordinator event dispatcher]
+  Events --> WS[Local WebSocket clients]
+  Browser[React site] -. local simulation .-> Sim[TypeScript simulator]
 ```
 
-The API never accepts executable user code. Execution is at least once: lease recovery can repeat a handler attempt, and MeshCompute does not promise exactly-once side effects.
+The coordinator, worker, and database are separate runtime roles in a feature-oriented,
+layered Python application. The site simulator runs locally in the browser and does not
+submit work to backend workers. See [howitsworks.md](howitsworks.md) for the lifecycle, schema,
+API, scheduling, operations, and testing details.
+
+## Technology
+
+Python 3.12+, FastAPI, Pydantic, SQLAlchemy, Alembic, PostgreSQL 16, HTTPX, pytest, Ruff,
+mypy, and Docker Compose. The site uses React, TypeScript, Vite, Vitest, and Node.js 22.
 
 ## Quick start
 
-Requirements: Docker Desktop with its engine running.
+With Docker Desktop running, from the repository root in PowerShell:
 
-1. Copy `.env.example` to `.env` and replace `MESH_COMPUTE_ADMIN_TOKEN` with a long random value.
-2. Start the stack with `docker compose up --build`.
-3. Open the coordinator API at http://localhost:8000/docs. The project site is [live on GitHub Pages](https://nihalmachhi.github.io/MeshCompute/).
+```powershell
+Copy-Item .env.example .env
+# Edit .env and set MESH_COMPUTE_ADMIN_TOKEN to a long random value.
+uv sync --frozen --extra dev --all-extras
+docker compose up --build
+```
 
-Compose starts PostgreSQL, applies migrations, starts the coordinator, and launches two workers. Stop it with `docker compose down`; add `-v` only when you intend to delete database data.
+Compose starts PostgreSQL, applies migrations, and starts the coordinator and two workers.
+The API docs are at <http://localhost:8000/docs>. Generate sample input with
+`uv run python scripts/make_sample_data.py`, then submit a word-count job with
+`uv run python scripts/run_demo.py` from another terminal. The site is also
+[deployed on GitHub Pages](https://nihalmachhi.github.io/MeshCompute/).
 
 ## API and safety
 
-`POST /api/v1/jobs` accepts a registered handler name and input reference. Workers claim one task at a time using PostgreSQL row locks. Each lease carries an attempt number used to fence stale results. The coordinator reaper retries expired work. Worker registration requires the admin bearer token and issues a per-worker bearer token; only its hash is stored. Admin job submission, cancellation, and worker listing also require the admin token. In Linux worker containers, handlers run in child processes with configurable CPU, address-space, file-size, wall-time, and output-size limits.
+Job submission, worker registration, worker inventory, cancellation, and dead-letter
+inspection require the configured admin bearer token. Workers receive a separate token;
+the coordinator stores only its hash. Job reads, metrics, readiness, and WebSocket events are
+public in this version. The API accepts registered handler names and data, never arbitrary
+code. Handler results are size-limited and run in child processes with timeouts; POSIX CPU,
+memory, and file limits are unavailable to native Windows workers.
 
-Task results are capped by `MESH_COMPUTE_MAX_RESULT_BYTES` (10 MB by default). Terminal jobs expire after the configured result-retention period (7 days by default), and inactive workers transition through `STALE` to `OFFLINE` before old identities are purged. State-change notifications and PostgreSQL `LISTEN`/`NOTIFY` wakeups are written in the same transaction as the state change. Each coordinator reads the durable outbox with its own cursor and fans events out to its local WebSocket clients; reconnects and missed notifications are recovered by polling the outbox.
+Execution is at least once. Attempt-number fencing prevents a stale worker from committing
+task state after reassignment, but it cannot guarantee exactly-once external side effects.
 
-## Repository map
+## Development checks
 
-- `src/meshcompute/core`: settings, errors, clock, and logging.
-- `src/meshcompute/handlers`: allow-listed word-count, image-resize, and CSV handlers plus isolated graph, vision, and NLP utilities.
-- `src/meshcompute/coordinator`: API, domain, PostgreSQL repositories, outbox, and background workers.
-- `src/meshcompute/worker`: HTTP client, heartbeat loop, and process-isolated handler execution.
-- `src/meshcompute/sim`: seeded scheduler simulator and report generator.
-- `site`: static project site and browser-based cluster simulator.
-- `migrations`: frozen schema revisions.
-- `tests`: unit and PostgreSQL integration tests.
+```powershell
+uv sync --frozen --extra dev --all-extras
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src
+uv run pytest -q --cov=meshcompute --cov-fail-under=80
+uv run alembic upgrade head
+uv run alembic check
+docker compose config -q
+```
 
-## Development
+The PostgreSQL integration tests require a reachable database configured by
+`MESH_COMPUTE_DATABASE_URL`. From `site/`, run `npm ci`, `npm run lint`, `npm run typecheck`,
+`npm test -- --run`, and `npm run build`.
 
-Use `uv sync --frozen --extra dev --all-extras` to install dependencies. Run `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src`, `uv run pytest -q --cov=meshcompute --cov-fail-under=80`, and `uv run alembic upgrade head && uv run alembic check`. The site commands are `npm ci`, `npm run lint`, `npm run typecheck`, `npm test -- --run`, and `npm run build` from `site/`.
+## Simulator and evaluation
 
-## Claims -> proof
+`uv run python -m meshcompute.sim.report` prints deterministic FIFO, fair-share, and SJF
+simulations with an optional injected worker failure. `uv run python site/scripts/export_fixtures.py`
+regenerates the parity fixtures and site results; install the vision extra for the image
+evaluation. These generated synthetic metrics are not production
+throughput measurements.
 
-| Claim | Proof |
-|---|---|
-| Multi-megabyte handler results return before the worker timeout | `tests/unit/test_executor_large_result.py` |
-| Admin and worker tokens fail closed when missing or invalid | `tests/unit/test_auth.py` |
-| Committed events are visible through the outbox | `tests/unit/test_outbox.py`, `tests/integration/test_outbox_integration.py` |
-| Committed outbox events reach a coordinator's local subscribers after a database notification | `tests/integration/test_outbox_integration.py` |
-| CSV chunks use record-aware byte ranges, including quoted newlines | `tests/unit/test_handlers.py` |
-| An expired-but-not-reassigned lease can complete; a stale attempt is rejected | `tests/unit/test_lease_grace.py` |
-| Oversized results are rejected; expired terminal jobs are purged | `tests/unit/test_result_limit.py`, `tests/integration/test_job_retention.py` |
-| Cancellation fences active attempts and clears worker ownership | `tests/integration/test_job_cancel.py` |
-| Stale workers transition offline and expire from storage | `tests/integration/test_worker_retention.py` |
-| DAG submissions reject cycles; claims wait for prerequisites and terminal failure cancels descendants | `tests/unit/test_dag.py`, `tests/integration/test_dag_dependencies.py` |
-| Generated vision/text duplicate reports and image decoding bounds | `tests/unit/test_evaluation.py` |
-| Liveness remains up while readiness fails without PostgreSQL | `tests/unit/test_readiness.py` |
-| Browser DAG builder prevents cycles and calculates its displayed critical path | `site/src/features/simulator/dag.test.ts` |
-| Aged priorities and capability filtering are applied to queued claims | `tests/integration/test_scheduler_policies.py` |
-| Chunk-size model selects a lower makespan candidate with overhead and parallelism | `tests/unit/test_evaluation.py` |
-| Prometheus formatting reports queue, worker, retries, lease expiry, and runtime buckets | `tests/unit/test_metrics.py` |
-| Retry timestamps are deterministic, bounded, and exhausted tasks enter the dead-letter queue | `tests/unit/test_retry.py`, `tests/integration/test_dead_letters.py` |
-| Job submissions replay by idempotency key and reject mismatched request bodies | `tests/integration/test_job_idempotency.py` |
+## Limitations
 
-## Scope
-
-This is an educational single-coordinator system, not a managed queue. It requires PostgreSQL, uses in-memory WebSocket fanout, and does not implement exactly-once side effects, arbitrary user code, or production-scale benchmarking. The simulator and generated report data are synthetic.
+MeshCompute requires PostgreSQL and supports registered handlers only. Execution is at least
+once, WebSocket subscribers are process-local, and the simulator uses synthetic workloads.
+This is an educational system rather than a managed queue or multi-region control plane.
 
 ## License
 
