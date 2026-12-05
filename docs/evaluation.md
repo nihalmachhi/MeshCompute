@@ -45,7 +45,7 @@ cards read `site/src/data/results.generated.json`.
 Regenerate the Python expected schedules and site report with:
 
 ```powershell
-uv sync --frozen --extra dev --all-extras
+uv sync --frozen --all-extras
 uv run python site/scripts/export_fixtures.py
 ```
 

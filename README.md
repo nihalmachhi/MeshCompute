@@ -58,7 +58,7 @@ With Docker Desktop running, from the repository root in PowerShell:
 ```powershell
 Copy-Item .env.example .env
 # Edit .env and set MESH_COMPUTE_ADMIN_TOKEN to a long random value.
-uv sync --frozen --extra dev --all-extras
+uv sync --frozen --all-extras
 docker compose up --build
 ```
 
@@ -83,7 +83,7 @@ task state after reassignment, but it cannot guarantee exactly-once external sid
 ## Development checks
 
 ```powershell
-uv sync --frozen --extra dev --all-extras
+uv sync --frozen --all-extras
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src

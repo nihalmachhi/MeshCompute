@@ -20,7 +20,7 @@ or `.env` settings. PowerShell does not automatically export `.env` values into 
 For local development outside Compose, change `MESH_COMPUTE_DATA_DIR` and
 `MESH_COMPUTE_OUTPUT_DIR` in `.env` to paths on the host shared by the local processes, run
 `docker compose up -d db`, install dependencies
-with `uv sync --frozen --extra dev --all-extras`, apply migrations using
+with `uv sync --frozen --all-extras`, apply migrations using
 `uv run alembic upgrade head`, start Uvicorn with
 `uv run uvicorn meshcompute.coordinator.main:create_app --factory --host 127.0.0.1 --port 8000`,
 and start a worker in another terminal with `uv run python -m meshcompute.worker`.

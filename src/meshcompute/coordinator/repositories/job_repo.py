@@ -100,4 +100,3 @@ class JobRepository:
             .returning(JobRecord.id)
         )
         return len(list(deleted_ids))
-

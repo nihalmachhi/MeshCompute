@@ -367,7 +367,7 @@ From the repository root, in PowerShell:
 ```powershell
 Copy-Item .env.example .env
 # Edit .env and set MESH_COMPUTE_ADMIN_TOKEN to a long random secret.
-uv sync --frozen --extra dev --all-extras
+uv sync --frozen --all-extras
 docker compose up --build
 ```
 
@@ -388,7 +388,7 @@ repository's `data` directory and `MESH_COMPUTE_OUTPUT_DIR` to a writable host d
 with `docker compose up -d db`, then in separate terminals run:
 
 ```powershell
-uv sync --frozen --extra dev --all-extras
+uv sync --frozen --all-extras
 uv run alembic upgrade head
 uv run uvicorn meshcompute.coordinator.main:create_app --factory --host 127.0.0.1 --port 8000
 ```
