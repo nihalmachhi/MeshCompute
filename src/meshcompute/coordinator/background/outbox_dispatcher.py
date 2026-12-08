@@ -44,10 +44,13 @@ def _listen(stop: threading.Event, interval_seconds: float) -> None:
                 cursor = latest_cursor()
             with psycopg.connect(conninfo, autocommit=True) as connection:
                 connection.execute("LISTEN meshcompute_events")
-                _, cursor = dispatch_since(cursor)
+                if not stop.is_set():
+                    _, cursor = dispatch_since(cursor)
                 while not stop.is_set():
                     notifications = connection.notifies(timeout=interval_seconds, stop_after=1)
                     next(notifications, None)
+                    if stop.is_set():
+                        break
                     _, cursor = dispatch_since(cursor)
         except Exception:
             logger.exception("outbox listener failed")
@@ -70,6 +73,6 @@ async def run_outbox_dispatcher(stop: asyncio.Event, interval_seconds: float = 0
         thread_stop.set()
         # The psycopg LISTEN call is blocking. Bound shutdown so an unhealthy DB
         # socket cannot hold asyncio's default executor (and the process) open.
-        listener.join(timeout=max(1.0, min(interval_seconds * 2, 5.0)))
+        await asyncio.to_thread(listener.join, 5.0)
         if listener.is_alive():
             logger.error("outbox listener did not stop before shutdown timeout")

@@ -52,5 +52,5 @@ async def test_listener_fans_out_committed_events_from_the_durable_cursor():
             assert received == payload
     finally:
         stop.set()
-        await asyncio.wait_for(listener, timeout=3)
+        await asyncio.wait_for(listener, timeout=8)
     assert not any(thread.name == "meshcompute-outbox-listener" for thread in threading.enumerate())
