@@ -63,30 +63,44 @@ def execute_with_timeout(
         args=(job_type, payload, output, cpu_seconds, memory_bytes, file_bytes, max_result_bytes),
         daemon=True,
     )
-    process.start()
-    deadline = time.monotonic() + timeout_seconds
     result = None
-    while process.is_alive():
-        try:
-            result = output.get(timeout=0.1)
-            break
-        except Empty:
-            if time.monotonic() >= deadline:
-                process.terminate()
-                process.join()
+    try:
+        process.start()
+        deadline = time.monotonic() + timeout_seconds
+        while process.is_alive():
+            try:
+                result = output.get(timeout=0.1)
+                break
+            except Empty:
+                if time.monotonic() >= deadline:
+                    raise TaskExecutionError(
+                        f"handler exceeded {timeout_seconds}s execution timeout"
+                    ) from None
+        if result is None:
+            try:
+                result = output.get(timeout=1)
+            except Empty as exc:
                 raise TaskExecutionError(
-                    f"handler exceeded {timeout_seconds}s execution timeout"
-                ) from None
-    if result is None:
-        try:
-            result = output.get(timeout=1)
-        except Empty as exc:
-            raise TaskExecutionError(
-                f"handler exited without a result (code {process.exitcode})"
-            ) from exc
-    success, value = result
-    if not success:
-        raise TaskExecutionError(str(value))
-    if not isinstance(value, dict):
-        raise TaskExecutionError("handler result must be a JSON object")
-    return value
+                    f"handler exited without a result (code {process.exitcode})"
+                ) from exc
+        success, value = result
+        if not success:
+            raise TaskExecutionError(str(value))
+        if not isinstance(value, dict):
+            raise TaskExecutionError("handler result must be a JSON object")
+        return value
+    finally:
+        # Reap the spawned worker before returning. In particular, large Queue
+        # payloads can arrive just before the child finishes its feeder thread.
+        if process.pid is not None:
+            if result is not None:
+                process.join(timeout=5)
+            if process.is_alive():
+                process.terminate()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.kill()
+                process.join()
+            process.close()
+        output.close()
+        output.join_thread()

@@ -1,3 +1,4 @@
+import multiprocessing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,6 +9,7 @@ from meshcompute.worker.executor import execute_with_timeout
 
 
 def test_worker_drains_multi_megabyte_result_without_timeout(monkeypatch, tmp_path):
+    children_before = {child.pid for child in multiprocessing.active_children()}
     input_path: Path = tmp_path / "unique-words.txt"
     word_count = 180_000
     input_path.write_text(
@@ -31,6 +33,7 @@ def test_worker_drains_multi_megabyte_result_without_timeout(monkeypatch, tmp_pa
     assert serialized_size > 2_000_000
     assert result["total_words"] == word_count
     assert len(result["word_counts"]) == word_count
+    assert {child.pid for child in multiprocessing.active_children()} <= children_before
 
 
 def test_child_applies_cpu_memory_and_file_size_limits(monkeypatch):
