@@ -1,7 +1,6 @@
 """Deliver transactional outbox events to every coordinator via PostgreSQL."""
 
 import asyncio
-import contextlib
 import logging
 import threading
 from datetime import datetime
@@ -58,10 +57,19 @@ def _listen(stop: threading.Event, interval_seconds: float) -> None:
 async def run_outbox_dispatcher(stop: asyncio.Event, interval_seconds: float = 0.5) -> None:
     """Listen for committed notifications and poll the durable log as a recovery path."""
     thread_stop = threading.Event()
-    listener = asyncio.create_task(asyncio.to_thread(_listen, thread_stop, interval_seconds))
+    listener = threading.Thread(
+        target=_listen,
+        args=(thread_stop, interval_seconds),
+        name="meshcompute-outbox-listener",
+        daemon=True,
+    )
+    listener.start()
     try:
         await stop.wait()
     finally:
         thread_stop.set()
-        with contextlib.suppress(asyncio.CancelledError):
-            await listener
+        # The psycopg LISTEN call is blocking. Bound shutdown so an unhealthy DB
+        # socket cannot hold asyncio's default executor (and the process) open.
+        listener.join(timeout=max(1.0, min(interval_seconds * 2, 5.0)))
+        if listener.is_alive():
+            logger.error("outbox listener did not stop before shutdown timeout")

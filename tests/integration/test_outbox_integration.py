@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from uuid import uuid4
 
 import psycopg
@@ -52,3 +53,4 @@ async def test_listener_fans_out_committed_events_from_the_durable_cursor():
     finally:
         stop.set()
         await asyncio.wait_for(listener, timeout=3)
+    assert not any(thread.name == "meshcompute-outbox-listener" for thread in threading.enumerate())
